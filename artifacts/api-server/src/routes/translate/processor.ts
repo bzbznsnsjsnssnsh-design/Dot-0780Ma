@@ -499,6 +499,25 @@ export async function getVideoInfo(videoUrl: string): Promise<{ title: string | 
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// حد التزامن — يمنع إرسال أكثر من N طلب TTS في نفس الوقت
+// ─────────────────────────────────────────────────────────────────────────────
+async function runWithConcurrencyLimit<T>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<void>
+): Promise<void> {
+  const queue = [...items];
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      if (item === undefined) break;
+      await fn(item);
+    }
+  });
+  await Promise.all(workers);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // معالجة جملة واحدة
 // ─────────────────────────────────────────────────────────────────────────────
 async function processSentence(
@@ -541,16 +560,21 @@ async function processSentence(
 
     // TTS أولاً بسرعة 1.0 لقياس مدته الطبيعية
     let ttsOk = false;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       try {
         await synthesizeEdgeTTS(ttsText, voice, 1.0, ttsRaw);
         if (existsSync(ttsRaw)) { ttsOk = true; break; }
       } catch (ttsErr: any) {
         logger.warn({ jobId, i, attempt, err: ttsErr?.message }, "TTS attempt failed");
-        if (attempt < 2) await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
+        if (attempt < 4) {
+          // تأخير تصاعدي مع jitter عشوائي لتجنب thundering herd
+          const baseDelay = 1500 * Math.pow(2, attempt);
+          const jitter = Math.random() * 800;
+          await new Promise(r => setTimeout(r, baseDelay + jitter));
+        }
       }
     }
-    if (!ttsOk) throw new Error("فشل توليد الصوت بعد 3 محاولات");
+    if (!ttsOk) throw new Error("فشل توليد الصوت بعد 5 محاولات");
 
     const ttsDurationNatural = await getAudioDuration(ttsRaw);
     if (ttsDurationNatural <= 0) throw new Error("ملف الصوت فارغ");
@@ -575,12 +599,16 @@ async function processSentence(
         // أعد توليد TTS بالسرعة الصحيحة
         try { await unlink(ttsRaw); } catch {}
         let rettsOk = false;
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < 5; attempt++) {
           try {
             await synthesizeEdgeTTS(ttsText, voice, finalTtsRate, ttsRaw);
             if (existsSync(ttsRaw)) { rettsOk = true; break; }
           } catch (e: any) {
-            if (attempt < 2) await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
+            if (attempt < 4) {
+              const baseDelay = 1500 * Math.pow(2, attempt);
+              const jitter = Math.random() * 800;
+              await new Promise(r => setTimeout(r, baseDelay + jitter));
+            }
           }
         }
         if (!rettsOk) throw new Error("فشل توليد الصوت بالسرعة المطلوبة");
@@ -594,12 +622,16 @@ async function processSentence(
 
         try { await unlink(ttsRaw); } catch {}
         let rettsOk = false;
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < 5; attempt++) {
           try {
             await synthesizeEdgeTTS(ttsText, voice, finalTtsRate, ttsRaw);
             if (existsSync(ttsRaw)) { rettsOk = true; break; }
           } catch (e: any) {
-            if (attempt < 2) await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
+            if (attempt < 4) {
+              const baseDelay = 1500 * Math.pow(2, attempt);
+              const jitter = Math.random() * 800;
+              await new Promise(r => setTimeout(r, baseDelay + jitter));
+            }
           }
         }
         if (!rettsOk) throw new Error("فشل توليد الصوت بالسرعة المطلوبة");
@@ -642,11 +674,13 @@ async function processSentence(
       }
     }
 
+    // نحسب المدة مرة واحدة قبل قراءة حالة الـ job لتجنب stale references
     const finalDuration = await getAudioDuration(usedPath);
+
     perSentenceMap.set(i, usedPath);
     completedCountRef.value++;
 
-    // حالة: مكتمل
+    // قراءة حالة الـ job بعد آخر await — لضمان الحصول على أحدث نسخة
     const j3 = getJob(jobId);
     if (j3?.sentences) {
       j3.sentences[i] = {
@@ -659,7 +693,7 @@ async function processSentence(
         audioDuration:   finalDuration,
         sentenceStatus:  "completed",
         originalDuration,
-        ttsDuration:     await getAudioDuration(usedPath),
+        ttsDuration:     finalDuration,
         speedRatio:      finalTtsRate * finalAtempoRate,
       };
       updateJob(jobId, {
@@ -750,7 +784,6 @@ export async function processVideoSegment(options: ProcessOptions): Promise<void
     }));
 
     const total = whisperSentences.length;
-    const mid   = Math.ceil(total / 2);
 
     updateJob(jobId, {
       transcript,
@@ -766,9 +799,6 @@ export async function processVideoSegment(options: ProcessOptions): Promise<void
     //
     const completedCountRef = { value: 0 };
 
-    const firstHalfIndices  = Array.from({ length: mid }, (_, k) => k);
-    const secondHalfIndices = Array.from({ length: total - mid }, (_, k) => k + mid);
-
     // بناء السياق: آخر جملتين نصيتين قبل الجملة الحالية
     function buildContext(idx: number): string | undefined {
       if (idx === 0) return undefined;
@@ -779,34 +809,20 @@ export async function processVideoSegment(options: ProcessOptions): Promise<void
       return contextSentences || undefined;
     }
 
-    logger.info({
-      jobId,
-      firstHalf: firstHalfIndices.length,
-      secondHalf: secondHalfIndices.length
-    }, "Split into two parallel halves with context");
+    // حد التزامن: 3 جمل كحد أقصى في نفس الوقت لتجنب Rate Limiting من Edge TTS
+    const CONCURRENCY_LIMIT = 3;
 
-    await Promise.all([
-      // النصف الأول
-      Promise.all(
-        firstHalfIndices.map(i =>
-          processSentence(
-            jobId, whisperSentences[i], i, total, voice, translationEngine,
-            tmpDir, perSentenceMap, completedCountRef,
-            buildContext(i)   // ← السياق
-          )
-        )
-      ),
-      // النصف الثاني
-      Promise.all(
-        secondHalfIndices.map(i =>
-          processSentence(
-            jobId, whisperSentences[i], i, total, voice, translationEngine,
-            tmpDir, perSentenceMap, completedCountRef,
-            buildContext(i)   // ← السياق
-          )
-        )
-      ),
-    ]);
+    logger.info({ jobId, total, concurrency: CONCURRENCY_LIMIT }, "Processing sentences with concurrency limit");
+
+    await runWithConcurrencyLimit(
+      Array.from({ length: total }, (_, i) => i),
+      CONCURRENCY_LIMIT,
+      (i) => processSentence(
+        jobId, whisperSentences[i], i, total, voice, translationEngine,
+        tmpDir, perSentenceMap, completedCountRef,
+        buildContext(i)
+      )
+    );
 
     if (perSentenceMap.size === 0) throw new Error("فشل معالجة جميع الجمل");
 
