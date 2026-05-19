@@ -390,19 +390,75 @@ async function translateWithGoogle(text: string, _context?: string): Promise<str
 }
 
 async function translateWithPollinations(text: string, context?: string): Promise<string> {
-  const contextPart = context
-    ? `السياق (للفهم فقط، لا تترجمه): "${context}"\n\n`
-    : "";
-  const prompt = `${contextPart}ترجم الجملة التالية إلى العربية. أعد الترجمة فقط بدون أي شرح:\n\n${text}`;
-  const url = `https://text.pollinations.ai/${encodeURIComponent(prompt)}`;
-  const response = await fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0" },
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) throw new Error(`Pollinations: ${response.status}`);
-  const result = await response.text();
-  if (!result.trim()) throw new Error("Pollinations returned empty result");
-  return result.trim();
+  // الـ system prompt الاحترافي لترجمة وتحسين النصوص
+  const systemPrompt = `أنت نظام ذكاء اصطناعي متخصص في الترجمة وتحسين النصوص وإعادة الصياغة وفهم النصوص غير الواضحة.
+
+المهمة:
+قم بأخذ النص التالي وإعادة كتابته بشكل احترافي مع الحفاظ الكامل على المعنى الأصلي بدون أي تغيير.
+
+إذا كان النص غير مفهوم، أو مخربط، أو عشوائي، أو يحتوي أخطاء كثيرة، أو صياغة ضعيفة:
+- حاول أولاً فهم المعنى المقصود من السياق.
+- ثم أعد كتابته بشكل واضح ومنطقي وطبيعي قدر الإمكان.
+- إذا كان المعنى غير واضح تماماً، قم بأفضل تخمين منطقي دون إضافة معلومات جديدة.
+
+المطلوب منك:
+1. ترجمة النص إذا كان بلغة أخرى إلى العربية.
+2. تصحيح جميع الأخطاء الإملائية والنحوية.
+3. تحسين الصياغة لتكون طبيعية وواضحة وسهلة الفهم.
+4. إعادة كتابة الجملة بأسلوب احترافي بدون ركاكة.
+5. إعادة تنظيم الجمل إذا كانت مشوشة أو غير مرتبة.
+6. عدم إضافة أي معلومات جديدة.
+7. عدم حذف أي جزء يمكن فهمه من المعنى الأساسي.
+8. الحفاظ على الفكرة العامة حتى لو كان النص ضعيف أو غير واضح.
+
+قواعد مهمة:
+- لا تشرح.
+- لا تعطي ملاحظات.
+- لا تضع أي عنوان.
+- أعد فقط النص النهائي.`;
+
+  const userContent = context
+    ? `السياق (الجمل السابقة، للفهم فقط لا تترجمها):\n"${context}"\n\nالنص المطلوب:\n"""\n${text}\n"""\n\nالإخراج:\nالنص المحسن فقط.`
+    : `النص:\n"""\n${text}\n"""\n\nالإخراج:\nالنص المحسن فقط.`;
+
+  // نجرب موديلات متعددة بالترتيب — إذا حُظر واحد ننتقل للتالي
+  const models = ["openai", "claude", "mistral", "openai-mini", "llama"];
+
+  for (const model of models) {
+    try {
+      const response = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user",   content: userContent },
+          ],
+          temperature: 0.2,
+          seed: Math.floor(Math.random() * 1000),
+        }),
+        signal: AbortSignal.timeout(35_000),
+      });
+
+      if (!response.ok) {
+        logger.warn({ model, status: response.status }, "Pollinations model failed, trying next");
+        continue;
+      }
+
+      const data = await response.json() as any;
+      const result: string = data?.choices?.[0]?.message?.content ?? "";
+      if (result.trim()) return result.trim();
+
+    } catch (err) {
+      logger.warn({ model, err }, "Pollinations model error, trying next");
+    }
+  }
+
+  throw new Error("Pollinations: all models failed");
 }
 
 async function translateWithOpenAI(text: string, context?: string): Promise<string> {
