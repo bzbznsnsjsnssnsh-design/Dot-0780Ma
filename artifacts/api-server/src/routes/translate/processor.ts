@@ -371,14 +371,9 @@ async function transcribeLocalWhisperJSON(
 // ─────────────────────────────────────────────────────────────────────────────
 // الترجمة — مع دعم السياق للجمل المجاورة
 // ─────────────────────────────────────────────────────────────────────────────
-async function translateWithGoogle(text: string, context?: string): Promise<string> {
-  // Google Translate لا يدعم السياق مباشرة، لكن نضيف السياق في نفس الطلب
-  // ثم نأخذ الجزء المطلوب فقط من الترجمة
-  const queryText = context
-    ? `${context}\n[TARGET]: ${text}`
-    : text;
-
-  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=${encodeURIComponent(queryText)}`;
+async function translateWithGoogle(text: string, _context?: string): Promise<string> {
+  // نترجم الجملة مباشرة — إرسال السياق مع [TARGET]: يُترجَم بدوره ويُلوّث النتيجة
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=${encodeURIComponent(text)}`;
   const response = await fetch(url, {
     headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
   });
@@ -391,16 +386,6 @@ async function translateWithGoogle(text: string, context?: string): Promise<stri
     }
   }
   if (!result.trim()) throw new Error("Google Translate returned empty result");
-
-  // إذا أرسلنا سياق، نستخرج فقط الجزء بعد [TARGET]:
-  if (context && result.includes("[TARGET]:")) {
-    result = result.split("[TARGET]:")[1]?.trim() || result;
-  } else if (context) {
-    // خذ السطر الأخير فقط (الجملة المستهدفة)
-    const lines = result.trim().split("\n");
-    result = lines[lines.length - 1] || result;
-  }
-
   return result.trim();
 }
 
