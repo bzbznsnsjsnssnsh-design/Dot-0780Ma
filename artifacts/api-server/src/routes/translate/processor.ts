@@ -390,36 +390,27 @@ async function translateWithGoogle(text: string, _context?: string): Promise<str
 }
 
 async function translateWithPollinations(text: string, context?: string): Promise<string> {
-  // الـ system prompt الاحترافي لترجمة وتحسين النصوص
-  const systemPrompt = `أنت نظام ذكاء اصطناعي متخصص في الترجمة وتحسين النصوص وإعادة الصياغة وفهم النصوص غير الواضحة.
+  // الـ system prompt — يُلزم الإخراج العربي دائماً بشكل صريح
+  const systemPrompt = `You are an expert Arabic translator and text editor. Your ONLY job is to output polished, natural Arabic text.
 
-المهمة:
-قم بأخذ النص التالي وإعادة كتابته بشكل احترافي مع الحفاظ الكامل على المعنى الأصلي بدون أي تغيير.
+RULES (NEVER break these):
+- Output MUST always be in Arabic, regardless of the input language.
+- Do NOT output in English or any other language.
+- Do NOT explain, comment, or add notes.
+- Do NOT add titles or headings.
+- Return ONLY the final Arabic text.
 
-إذا كان النص غير مفهوم، أو مخربط، أو عشوائي، أو يحتوي أخطاء كثيرة، أو صياغة ضعيفة:
-- حاول أولاً فهم المعنى المقصود من السياق.
-- ثم أعد كتابته بشكل واضح ومنطقي وطبيعي قدر الإمكان.
-- إذا كان المعنى غير واضح تماماً، قم بأفضل تخمين منطقي دون إضافة معلومات جديدة.
-
-المطلوب منك:
-1. ترجمة النص إذا كان بلغة أخرى إلى العربية.
-2. تصحيح جميع الأخطاء الإملائية والنحوية.
-3. تحسين الصياغة لتكون طبيعية وواضحة وسهلة الفهم.
-4. إعادة كتابة الجملة بأسلوب احترافي بدون ركاكة.
-5. إعادة تنظيم الجمل إذا كانت مشوشة أو غير مرتبة.
-6. عدم إضافة أي معلومات جديدة.
-7. عدم حذف أي جزء يمكن فهمه من المعنى الأساسي.
-8. الحفاظ على الفكرة العامة حتى لو كان النص ضعيف أو غير واضح.
-
-قواعد مهمة:
-- لا تشرح.
-- لا تعطي ملاحظات.
-- لا تضع أي عنوان.
-- أعد فقط النص النهائي.`;
+YOUR TASK:
+1. Translate the input text into natural, fluent Arabic.
+2. Fix all spelling and grammar errors in the Arabic output.
+3. Rewrite with professional, clear, and natural Arabic phrasing — no awkward or literal translation.
+4. Preserve the full original meaning — do not add or remove information.
+5. If the input text is unclear or garbled, infer the most logical meaning and express it in clean Arabic.
+6. Keep sentences well-organized and logically ordered.`;
 
   const userContent = context
-    ? `السياق (الجمل السابقة، للفهم فقط لا تترجمها):\n"${context}"\n\nالنص المطلوب:\n"""\n${text}\n"""\n\nالإخراج:\nالنص المحسن فقط.`
-    : `النص:\n"""\n${text}\n"""\n\nالإخراج:\nالنص المحسن فقط.`;
+    ? `Context (previous sentences — for understanding only, do NOT translate them):\n"${context}"\n\nText to translate:\n"""\n${text}\n"""\n\nOutput the Arabic translation only:`
+    : `Text to translate:\n"""\n${text}\n"""\n\nOutput the Arabic translation only:`;
 
   // نجرب موديلات متعددة بالترتيب — إذا حُظر واحد ننتقل للتالي
   const models = ["openai", "claude", "mistral", "openai-mini", "llama"];
@@ -462,38 +453,29 @@ async function translateWithPollinations(text: string, context?: string): Promis
 }
 
 async function translateWithOpenAI(text: string, context?: string): Promise<string> {
-  const systemPrompt = `أنت نظام ذكاء اصطناعي متخصص في الترجمة وتحسين النصوص وإعادة الصياغة وفهم النصوص غير الواضحة.
+  const systemPrompt = `You are an expert Arabic translator and text editor. Your ONLY job is to output polished, natural Arabic text.
 
-المهمة:
-قم بأخذ النص التالي وإعادة كتابته بشكل احترافي مع الحفاظ الكامل على المعنى الأصلي بدون أي تغيير.
+RULES (NEVER break these):
+- Output MUST always be in Arabic, regardless of the input language.
+- Do NOT output in English or any other language.
+- Do NOT explain, comment, or add notes.
+- Do NOT add titles or headings.
+- Return ONLY the final Arabic text.
 
-إذا كان النص غير مفهوم، أو مخربط، أو عشوائي، أو يحتوي أخطاء كثيرة، أو صياغة ضعيفة:
-- حاول أولاً فهم المعنى المقصود من السياق.
-- ثم أعد كتابته بشكل واضح ومنطقي وطبيعي قدر الإمكان.
-- إذا كان المعنى غير واضح تماماً، قم بأفضل تخمين منطقي دون إضافة معلومات جديدة.
-
-المطلوب منك:
-1. ترجمة النص إذا كان بلغة أخرى إلى العربية.
-2. تصحيح جميع الأخطاء الإملائية والنحوية.
-3. تحسين الصياغة لتكون طبيعية وواضحة وسهلة الفهم.
-4. إعادة كتابة الجملة بأسلوب احترافي بدون ركاكة.
-5. إعادة تنظيم الجمل إذا كانت مشوشة أو غير مرتبة.
-6. عدم إضافة أي معلومات جديدة.
-7. عدم حذف أي جزء يمكن فهمه من المعنى الأساسي.
-8. الحفاظ على الفكرة العامة حتى لو كان النص ضعيف أو غير واضح.
-
-قواعد مهمة:
-- لا تشرح.
-- لا تعطي ملاحظات.
-- لا تضع أي عنوان.
-- أعد فقط النص النهائي.`;
+YOUR TASK:
+1. Translate the input text into natural, fluent Arabic.
+2. Fix all spelling and grammar errors in the Arabic output.
+3. Rewrite with professional, clear, and natural Arabic phrasing — no awkward or literal translation.
+4. Preserve the full original meaning — do not add or remove information.
+5. If the input text is unclear or garbled, infer the most logical meaning and express it in clean Arabic.
+6. Keep sentences well-organized and logically ordered.`;
 
   const userContent = context
-    ? `السياق (الجمل السابقة، للفهم فقط لا تترجمها):\n"${context}"\n\nالنص المطلوب:\n"""\n${text}\n"""\n\nالإخراج:\nالنص المحسن فقط.`
-    : `النص:\n"""\n${text}\n"""\n\nالإخراج:\nالنص المحسن فقط.`;
+    ? `Context (previous sentences — for understanding only, do NOT translate them):\n"${context}"\n\nText to translate:\n"""\n${text}\n"""\n\nOutput the Arabic translation only:`
+    : `Text to translate:\n"""\n${text}\n"""\n\nOutput the Arabic translation only:`;
 
   const response = await openai.chat.completions.create({
-    model: "gpt-4o-mini",   // أرخص موديل متاح عبر الإعداد الحالي
+    model: "gpt-4o-mini",
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user",   content: userContent },
@@ -501,6 +483,16 @@ async function translateWithOpenAI(text: string, context?: string): Promise<stri
     max_completion_tokens: 1024,
   });
   return response.choices[0]?.message?.content?.trim() ?? text;
+}
+
+// ── دالة اختبار مكشوفة للـ API ──
+export async function testTranslate(text: string, engine: string): Promise<string> {
+  switch (engine) {
+    case "google":      return translateWithGoogle(text);
+    case "pollinations": return translateWithPollinations(text);
+    case "openai":       return translateWithOpenAI(text);
+    default:             return translateWithPollinations(text);
+  }
 }
 
 async function translateText(

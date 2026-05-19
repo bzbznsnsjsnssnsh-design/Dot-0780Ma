@@ -2,13 +2,25 @@ import { Router, type IRouter } from "express";
 import { createReadStream, existsSync } from "fs";
 import { ProcessVideoBody, GetJobStatusParams } from "@workspace/api-zod";
 import { createJob, getJob } from "./jobs.js";
-import { processVideoSegment, getSentenceAudioPath, TTS_VOICES, getVideoInfo } from "./processor.js";
+import { processVideoSegment, getSentenceAudioPath, TTS_VOICES, getVideoInfo, testTranslate } from "./processor.js";
 import { saveCookies, deleteCookies, hasCookies } from "./cookies.js";
 
 const router: IRouter = Router();
 
 router.get("/translate/models", (_req, res) => {
   res.json({ voices: TTS_VOICES });
+});
+
+// ── endpoint اختبار مباشر لكل محركات الترجمة ──
+router.post("/translate/test", async (req, res) => {
+  const { text, engine } = req.body as { text?: string; engine?: string };
+  if (!text) { res.status(400).json({ error: "text required" }); return; }
+  try {
+    const result = await testTranslate(text, engine ?? "pollinations");
+    res.json({ input: text, engine: engine ?? "pollinations", output: result });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message ?? "unknown error" });
+  }
 });
 
 router.get("/translate/info", async (req, res) => {
