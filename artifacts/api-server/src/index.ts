@@ -22,4 +22,13 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+
+  // ─── Keep-alive: يمنع Replit من إيقاف الـ workspace بسبب الخمول ───
+  // يرسل ping لنفسه كل 4 دقائق
+  const PING_INTERVAL_MS = 4 * 60 * 1000;
+  setInterval(() => {
+    fetch(`http://localhost:${port}/api/healthz`)
+      .then(() => logger.info("keep-alive ping ok"))
+      .catch((e) => logger.warn({ err: e }, "keep-alive ping failed"));
+  }, PING_INTERVAL_MS);
 });
